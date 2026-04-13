@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auction — IPL Auction</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .auction-panel {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+    @media (max-width: 700px) { .auction-panel { grid-template-columns: 1fr; } }
+
+    .player-select-card {
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .player-select-card:hover { border-color: var(--ipl-gold); }
+    .player-select-card.selected { border-color: var(--ipl-gold); background: rgba(244,169,0,0.07); }
+
+    .team-select-card {
+      cursor: pointer;
+      border: 2px solid transparent;
+      border-radius: 10px;
+      padding: 0.9rem 1.1rem;
+      background: var(--ipl-card);
+      transition: border-color 0.2s, background 0.2s;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .team-select-card:hover { border-color: var(--ipl-gold); }
+    .team-select-card.selected { border-color: var(--ipl-gold); background: rgba(244,169,0,0.07); }
+
+    .bid-summary {
+      background: var(--ipl-surface);
+      border: 1px solid var(--ipl-border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .bid-row { display: flex; justify-content: space-between; font-size: 0.9rem; }
+    .bid-row span:last-child { font-weight: 600; color: var(--ipl-gold); }
+
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.75rem 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      font-size: 0.88rem;
+    }
+    .history-item:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">🏏 IPL AUCTION</a>
+  <div class="nav-links">
+    <a href="index.html"     data-page="players">Players</a>
+    <a href="teams.html"     data-page="teams">Teams</a>
+    <a href="auction.html"   data-page="auction" class="active">Auction</a>
+    <a href="analytics.html" data-page="analytics">Analytics</a>
+  </div>
+</nav>
+
+<div class="loading-overlay" id="loading">
+  <div class="spinner"></div>
+  <span style="color:var(--ipl-gold);font-size:0.9rem;">Processing bid...</span>
+</div>
+
+<div class="page">
+  <div class="page-header">
+    <h1 class="page-title">⚡ Auction Room</h1>
+  </div>
+
+  <div id="alert" style="display:none;margin-bottom:1.5rem;" class="alert"></div>
+
+  <div class="auction-panel">
+    <!-- LEFT: Select Player -->
+    <div>
+      <h2 class="section-title">1. Select Player</h2>
+      <div class="filter-bar" style="margin-bottom:1rem;">
+        <input class="form-control" id="playerSearch" placeholder="Search..." oninput="filterAuctionPlayers()" style="max-width:180px;">
+        <select class="form-control" id="playerRoleFilter" onchange="filterAuctionPlayers()">
+          <option value="">All Roles</option>
+          <option value="BATSMAN">Batsman</option>
+          <option value="BOWLER">Bowler</option>
+          <option value="ALL_ROUNDER">All-Rounder</option>
+          <option value="WICKET_KEEPER">Keeper</option>
+        </select>
+      </div>
+      <div id="availablePlayers" style="display:flex;flex-direction:column;gap:0.6rem;max-height:400px;overflow-y:auto;">
+        <div class="empty"><div class="spinner"></div></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Select Team + Bid -->
+    <div style="display:flex;flex-direction:column;gap:1.5rem;">
+      <div>
+        <h2 class="section-title">2. Select Team</h2>
+        <div id="teamList" style="display:flex;flex-direction:column;gap:0.6rem;">
+          <div class="empty"><div class="spinner"></div></div>
+        </div>
+      </div>
+
+      <!-- BID SUMMARY -->
+      <div class="bid-summary">
+        <h2 class="section-title" style="margin-bottom:0;">3. Place Bid</h2>
+        <div class="bid-row"><span>Selected Player</span><span id="summaryPlayer">—</span></div>
+        <div class="bid-row"><span>Base Price</span><span id="summaryBase">—</span></div>
+        <div class="bid-row"><span>Selected Team</span><span id="summaryTeam">—</span></div>
+        <div class="bid-row"><span>Team Budget</span><span id="summaryBudget">—</span></div>
+        <div class="form-group">
+          <label class="form-label">Bid Amount (₹ Cr)</label>
+          <input class="form-control" id="bidAmount" type="number" min="0" step="0.5" placeholder="Enter bid amount">
+        </div>
+        <button class="btn btn-primary" onclick="placeBid()" style="width:100%;justify-content:center;padding:0.75rem;">
+          🔨 Place Bid
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AUCTION HISTORY -->
+  <div style="margin-top:2.5rem;">
+    <h2 class="section-title">Auction History (this session)</h2>
+    <div class="card" id="historyContainer">
+      <div style="color:var(--ipl-muted);font-size:0.88rem;">No bids placed yet this session.</div>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+let availablePlayers = [];
+let teams = [];
+let selectedPlayer = null;
+let selectedTeam = null;
+let bidHistory = [];
+
+async function loadData() {
+  try {
+    [availablePlayers, teams] = await Promise.all([Players.getAvailable(), Teams.getAll()]);
+    renderAvailablePlayers(availablePlayers);
+    renderTeams();
+  } catch(e) {
+    showAlert(document.getElementById('alert'), 'Failed to load data: ' + e.message, 'danger');
+  }
+}
+
+function filterAuctionPlayers() {
+  const search = document.getElementById('playerSearch').value.toLowerCase();
+  const role   = document.getElementById('playerRoleFilter').value;
+  const filtered = availablePlayers.filter(p =>
+    (!search || p.name.toLowerCase().includes(search)) &&
+    (!role   || p.role === role)
+  );
+  renderAvailablePlayers(filtered);
+}
+
+function renderAvailablePlayers(players) {
+  const el = document.getElementById('availablePlayers');
+  if (!players.length) {
+    el.innerHTML = `<div class="empty"><p>No available players.</p></div>`;
+    return;
+  }
+  el.innerHTML = players.map(p => `
+    <div class="player-card player-select-card ${selectedPlayer?.id===p.id?'selected':''}"
+         onclick="selectPlayer(${p.id})" style="flex-direction:row;align-items:center;gap:1rem;padding:0.9rem 1.1rem;">
+      <div style="flex:1;">
+        <div style="font-weight:600;font-size:0.95rem;">${p.name}</div>
+        <div style="margin-top:3px;">${roleBadge(p.role)}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="color:var(--ipl-gold);font-weight:600;">${formatCr(p.basePrice)}</div>
+        <div style="font-size:0.75rem;color:var(--ipl-muted);">${p.runs}r / ${p.wickets}w</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderTeams() {
+  const el = document.getElementById('teamList');
+  if (!teams.length) {
+    el.innerHTML = `<div class="empty"><p>No teams found.</p></div>`;
+    return;
+  }
+  el.innerHTML = teams.map(t => `
+    <div class="team-select-card ${selectedTeam?.id===t.id?'selected':''}" onclick="selectTeam(${t.id})">
+      <span style="font-weight:600;">${t.name}</span>
+      <span style="color:var(--success);font-weight:600;">${formatCr(t.budget)}</span>
+    </div>
+  `).join('');
+}
+
+function selectPlayer(id) {
+  selectedPlayer = availablePlayers.find(p => p.id === id) || null;
+  renderAvailablePlayers(availablePlayers);
+  updateSummary();
+  if (selectedPlayer) {
+    document.getElementById('bidAmount').value = selectedPlayer.basePrice;
+  }
+}
+
+function selectTeam(id) {
+  selectedTeam = teams.find(t => t.id === id) || null;
+  renderTeams();
+  updateSummary();
+}
+
+function updateSummary() {
+  document.getElementById('summaryPlayer').textContent = selectedPlayer?.name || '—';
+  document.getElementById('summaryBase').textContent   = selectedPlayer ? formatCr(selectedPlayer.basePrice) : '—';
+  document.getElementById('summaryTeam').textContent   = selectedTeam?.name || '—';
+  document.getElementById('summaryBudget').textContent = selectedTeam ? formatCr(selectedTeam.budget) : '—';
+}
+
+async function placeBid() {
+  const alertEl = document.getElementById('alert');
+  const bidAmount = parseFloat(document.getElementById('bidAmount').value);
+
+  if (!selectedPlayer) return showAlert(alertEl, 'Please select a player.', 'danger');
+  if (!selectedTeam)  return showAlert(alertEl, 'Please select a team.', 'danger');
+  if (!bidAmount || bidAmount <= 0) return showAlert(alertEl, 'Enter a valid bid amount.', 'danger');
+
+  showLoading(true);
+  try {
+    const result = await Auction.placeBid({
+      playerId:  selectedPlayer.id,
+      teamId:    selectedTeam.id,
+      bidAmount: bidAmount
+    });
+
+    // Add to history
+    bidHistory.unshift({
+      player: selectedPlayer.name,
+      team:   selectedTeam.name,
+      amount: bidAmount,
+      time:   new Date().toLocaleTimeString()
+    });
+    renderHistory();
+
+    showAlert(alertEl, `✅ ${selectedPlayer.name} sold to ${selectedTeam.name} for ${formatCr(bidAmount)}!`, 'success');
+
+    // Reset
+    selectedPlayer = null;
+    selectedTeam = null;
+
+    // Reload fresh data
+    [availablePlayers, teams] = await Promise.all([Players.getAvailable(), Teams.getAll()]);
+    renderAvailablePlayers(availablePlayers);
+    renderTeams();
+    updateSummary();
+    document.getElementById('bidAmount').value = '';
+
+  } catch(e) {
+    showAlert(alertEl, '❌ ' + e.message, 'danger');
+  } finally {
+    showLoading(false);
+  }
+}
+
+function renderHistory() {
+  const el = document.getElementById('historyContainer');
+  if (!bidHistory.length) {
+    el.innerHTML = `<div style="color:var(--ipl-muted);font-size:0.88rem;">No bids placed yet.</div>`;
+    return;
+  }
+  el.innerHTML = bidHistory.map((b,i) => `
+    <div class="history-item">
+      <div>
+        <strong>${b.player}</strong>
+        <span style="color:var(--ipl-muted);"> → ${b.team}</span>
+      </div>
+      <div style="text-align:right;">
+        <span style="color:var(--ipl-gold);font-weight:600;">${formatCr(b.amount)}</span>
+        <span style="color:var(--ipl-muted);font-size:0.75rem;margin-left:0.5rem;">${b.time}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+loadData();
+</script>
+</body>
+</html>

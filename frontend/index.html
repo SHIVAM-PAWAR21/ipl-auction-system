@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Players — IPL Auction</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">🏏 IPL AUCTION</a>
+  <div class="nav-links">
+    <a href="index.html"     data-page="players"   class="active">Players</a>
+    <a href="teams.html"     data-page="teams">Teams</a>
+    <a href="auction.html"   data-page="auction">Auction</a>
+    <a href="analytics.html" data-page="analytics">Analytics</a>
+  </div>
+</nav>
+
+<div class="loading-overlay" id="loading">
+  <div class="spinner"></div>
+  <span style="color:var(--ipl-gold);font-size:0.9rem;">Loading...</span>
+</div>
+
+<div class="page">
+
+  <div class="page-header">
+    <h1 class="page-title">🏏 Players</h1>
+    <button class="btn btn-primary" onclick="openAddModal()">+ Add Player</button>
+  </div>
+
+  <div id="alert" class="alert alert-hidden" style="margin-bottom:1rem;display:none;"></div>
+
+  <!-- STAT SUMMARY -->
+  <div class="stat-cards" id="statCards"></div>
+
+  <!-- FILTERS -->
+  <div class="filter-bar">
+    <input class="form-control" id="searchInput" placeholder="Search players..." oninput="filterPlayers()" style="max-width:220px;">
+    <select class="form-control" id="roleFilter" onchange="filterPlayers()">
+      <option value="">All Roles</option>
+      <option value="BATSMAN">Batsman</option>
+      <option value="BOWLER">Bowler</option>
+      <option value="ALL_ROUNDER">All-Rounder</option>
+      <option value="WICKET_KEEPER">Wicket Keeper</option>
+    </select>
+    <select class="form-control" id="statusFilter" onchange="filterPlayers()">
+      <option value="">All Status</option>
+      <option value="AVAILABLE">Available</option>
+      <option value="SOLD">Sold</option>
+    </select>
+  </div>
+
+  <!-- PLAYER GRID -->
+  <div class="grid-2" id="playerGrid">
+    <div class="empty"><div class="spinner"></div></div>
+  </div>
+</div>
+
+<!-- ADD/EDIT MODAL -->
+<div class="modal-overlay hidden" id="playerModal">
+  <div class="modal">
+    <h2 class="modal-title" id="modalTitle">Add Player</h2>
+    <input type="hidden" id="editId">
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Name</label>
+        <input class="form-control" id="pName" placeholder="Player name">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Role</label>
+        <select class="form-control" id="pRole">
+          <option value="BATSMAN">Batsman</option>
+          <option value="BOWLER">Bowler</option>
+          <option value="ALL_ROUNDER">All-Rounder</option>
+          <option value="WICKET_KEEPER">Wicket Keeper</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Base Price (₹ Cr)</label>
+      <input class="form-control" id="pBasePrice" type="number" min="0.5" step="0.5" placeholder="e.g. 10">
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">IPL Runs</label>
+        <input class="form-control" id="pRuns" type="number" min="0" placeholder="0">
+      </div>
+      <div class="form-group">
+        <label class="form-label">IPL Wickets</label>
+        <input class="form-control" id="pWickets" type="number" min="0" placeholder="0">
+      </div>
+    </div>
+
+    <div id="modalAlert" style="display:none;" class="alert"></div>
+
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="savePlayer()">Save Player</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+let allPlayers = [];
+
+async function loadPlayers() {
+  showLoading(true);
+  try {
+    allPlayers = await Players.getAll();
+    renderStats();
+    renderPlayers(allPlayers);
+  } catch(e) {
+    showAlert(document.getElementById('alert'), e.message, 'danger');
+  } finally {
+    showLoading(false);
+  }
+}
+
+function renderStats() {
+  const total     = allPlayers.length;
+  const available = allPlayers.filter(p => p.status === 'AVAILABLE').length;
+  const sold      = allPlayers.filter(p => p.status === 'SOLD').length;
+  document.getElementById('statCards').innerHTML = `
+    <div class="stat-card"><div class="label">Total Players</div><div class="value">${total}</div></div>
+    <div class="stat-card"><div class="label">Available</div><div class="value" style="color:var(--success)">${available}</div></div>
+    <div class="stat-card"><div class="label">Sold</div><div class="value" style="color:var(--danger)">${sold}</div></div>
+    <div class="stat-card"><div class="label">Batsmen</div><div class="value">${allPlayers.filter(p=>p.role==='BATSMAN').length}</div></div>
+    <div class="stat-card"><div class="label">Bowlers</div><div class="value">${allPlayers.filter(p=>p.role==='BOWLER').length}</div></div>
+  `;
+}
+
+function filterPlayers() {
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const role   = document.getElementById('roleFilter').value;
+  const status = document.getElementById('statusFilter').value;
+  const filtered = allPlayers.filter(p =>
+    (!search || p.name.toLowerCase().includes(search)) &&
+    (!role   || p.role === role) &&
+    (!status || p.status === status)
+  );
+  renderPlayers(filtered);
+}
+
+function renderPlayers(players) {
+  const grid = document.getElementById('playerGrid');
+  if (!players.length) {
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><p>No players found.</p></div>`;
+    return;
+  }
+  grid.innerHTML = players.map(p => `
+    <div class="player-card">
+      <div class="player-meta">
+        ${roleBadge(p.role)}
+        ${statusBadge(p.status)}
+      </div>
+      <div class="player-name">${p.name}</div>
+      <div class="player-stats">
+        <div class="stat"><strong>${p.runs}</strong><br>Runs</div>
+        <div class="stat"><strong>${p.wickets}</strong><br>Wickets</div>
+        <div class="stat"><strong>${formatCr(p.basePrice)}</strong><br>Base Price</div>
+      </div>
+      <div class="player-actions">
+        <button class="btn btn-secondary btn-sm" onclick="openEditModal(${p.id})">Edit</button>
+        ${p.status === 'AVAILABLE' ? `<button class="btn btn-danger btn-sm" onclick="deletePlayer(${p.id})">Delete</button>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+function openAddModal() {
+  document.getElementById('modalTitle').textContent = 'Add Player';
+  document.getElementById('editId').value = '';
+  document.getElementById('pName').value = '';
+  document.getElementById('pRole').value = 'BATSMAN';
+  document.getElementById('pBasePrice').value = '';
+  document.getElementById('pRuns').value = '0';
+  document.getElementById('pWickets').value = '0';
+  document.getElementById('modalAlert').style.display = 'none';
+  document.getElementById('playerModal').classList.remove('hidden');
+}
+
+async function openEditModal(id) {
+  const p = allPlayers.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('modalTitle').textContent = 'Edit Player';
+  document.getElementById('editId').value = p.id;
+  document.getElementById('pName').value = p.name;
+  document.getElementById('pRole').value = p.role;
+  document.getElementById('pBasePrice').value = p.basePrice;
+  document.getElementById('pRuns').value = p.runs;
+  document.getElementById('pWickets').value = p.wickets;
+  document.getElementById('modalAlert').style.display = 'none';
+  document.getElementById('playerModal').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('playerModal').classList.add('hidden');
+}
+
+async function savePlayer() {
+  const alertEl = document.getElementById('modalAlert');
+  const id = document.getElementById('editId').value;
+  const data = {
+    name:      document.getElementById('pName').value.trim(),
+    role:      document.getElementById('pRole').value,
+    basePrice: parseFloat(document.getElementById('pBasePrice').value),
+    runs:      parseInt(document.getElementById('pRuns').value) || 0,
+    wickets:   parseInt(document.getElementById('pWickets').value) || 0,
+  };
+  if (!data.name || !data.basePrice) {
+    return showAlert(alertEl, 'Name and Base Price are required.', 'danger');
+  }
+  try {
+    if (id) {
+      await Players.update(id, data);
+    } else {
+      await Players.create(data);
+    }
+    closeModal();
+    showAlert(document.getElementById('alert'), `Player ${id ? 'updated' : 'created'} successfully!`, 'success');
+    loadPlayers();
+  } catch(e) {
+    showAlert(alertEl, e.message, 'danger');
+  }
+}
+
+async function deletePlayer(id) {
+  if (!confirm('Delete this player?')) return;
+  try {
+    await Players.delete(id);
+    showAlert(document.getElementById('alert'), 'Player deleted.', 'success');
+    loadPlayers();
+  } catch(e) {
+    showAlert(document.getElementById('alert'), e.message, 'danger');
+  }
+}
+
+loadPlayers();
+</script>
+</body>
+</html>

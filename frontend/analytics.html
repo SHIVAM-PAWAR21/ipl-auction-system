@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Analytics — IPL Auction</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .rank-badge {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+    .rank-1 { background: var(--ipl-gold); color: #000; }
+    .rank-2 { background: #b0bec5; color: #000; }
+    .rank-3 { background: #cd7f32; color: #fff; }
+    .rank-other { background: var(--ipl-surface); color: var(--ipl-muted); border: 1px solid var(--ipl-border); }
+
+    .bar-track {
+      height: 8px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 4px;
+      overflow: hidden;
+      flex: 1;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 4px;
+      background: var(--ipl-gold);
+      transition: width 0.8s ease;
+    }
+    .bar-fill.blue { background: #3b82f6; }
+
+    .team-analytics-card {
+      background: var(--ipl-card);
+      border: 1px solid var(--ipl-border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .team-analytics-card.best {
+      border-color: var(--ipl-gold);
+      box-shadow: 0 0 20px rgba(244,169,0,0.1);
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">🏏 IPL AUCTION</a>
+  <div class="nav-links">
+    <a href="index.html"     data-page="players">Players</a>
+    <a href="teams.html"     data-page="teams">Teams</a>
+    <a href="auction.html"   data-page="auction">Auction</a>
+    <a href="analytics.html" data-page="analytics" class="active">Analytics</a>
+  </div>
+</nav>
+
+<div class="loading-overlay" id="loading">
+  <div class="spinner"></div>
+  <span style="color:var(--ipl-gold);font-size:0.9rem;">Loading analytics...</span>
+</div>
+
+<div class="page">
+  <div class="page-header">
+    <h1 class="page-title">📊 Analytics</h1>
+    <button class="btn btn-secondary" onclick="loadAll()">↻ Refresh</button>
+  </div>
+
+  <div id="alert" style="display:none;margin-bottom:1rem;" class="alert"></div>
+
+  <!-- TOP BATSMEN -->
+  <div style="margin-bottom:2.5rem;">
+    <h2 class="section-title">🏏 Top Batsmen (by runs)</h2>
+    <div id="topBatsmen" class="card">
+      <div class="empty"><div class="spinner"></div></div>
+    </div>
+  </div>
+
+  <!-- TOP BOWLERS -->
+  <div style="margin-bottom:2.5rem;">
+    <h2 class="section-title">🎳 Top Bowlers (by wickets)</h2>
+    <div id="topBowlers" class="card">
+      <div class="empty"><div class="spinner"></div></div>
+    </div>
+  </div>
+
+  <!-- TEAM ANALYTICS -->
+  <div>
+    <h2 class="section-title">🏆 Team Performance</h2>
+    <div class="grid-2" id="teamAnalytics">
+      <div class="empty" style="grid-column:1/-1"><div class="spinner"></div></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+async function loadAll() {
+  showLoading(true);
+  try {
+    const [batsmen, bowlers, teams] = await Promise.all([
+      Auction.topBatsmen(8),
+      Auction.topBowlers(8),
+      Auction.teamAnalytics()
+    ]);
+    renderBatsmen(batsmen);
+    renderBowlers(bowlers);
+    renderTeams(teams);
+  } catch(e) {
+    showAlert(document.getElementById('alert'), e.message, 'danger');
+  } finally {
+    showLoading(false);
+  }
+}
+
+function playerRow(p, index, valueKey, valueLabel, color) {
+  const maxVal = 10000;
+  const val = p[valueKey] || 0;
+  const pct = Math.min((val / maxVal) * 100, 100);
+  const rankClass = index === 0 ? 'rank-1' : index === 1 ? 'rank-2' : index === 2 ? 'rank-3' : 'rank-other';
+  return `
+    <div style="display:flex;align-items:center;gap:1rem;padding:0.75rem 0;border-bottom:1px solid rgba(255,255,255,0.04);">
+      <div class="rank-badge ${rankClass}">${index+1}</div>
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+          <span style="font-weight:500;">${p.name}</span>
+          <span style="font-weight:600;color:${color};">${val.toLocaleString()} ${valueLabel}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:0.75rem;">
+          <div class="bar-track">
+            <div class="bar-fill ${color==='#3b82f6'?'blue':''}" style="width:${pct}%"></div>
+          </div>
+          <span style="font-size:0.75rem;color:var(--ipl-muted);flex-shrink:0;">${roleBadge(p.role)}</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderBatsmen(players) {
+  const el = document.getElementById('topBatsmen');
+  if (!players.length) {
+    el.innerHTML = `<div class="empty"><p>No data yet.</p></div>`;
+    return;
+  }
+  const maxRuns = Math.max(...players.map(p=>p.runs), 1);
+  el.innerHTML = players.map((p,i) => {
+    const pct = Math.min((p.runs / maxRuns) * 100, 100);
+    const rankClass = i===0?'rank-1':i===1?'rank-2':i===2?'rank-3':'rank-other';
+    return `
+      <div style="display:flex;align-items:center;gap:1rem;padding:0.75rem 0;border-bottom:1px solid rgba(255,255,255,0.04);">
+        <div class="rank-badge ${rankClass}">${i+1}</div>
+        <div style="flex:1;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+            <span style="font-weight:500;">${p.name}</span>
+            <span style="color:var(--ipl-gold);font-weight:600;">${p.runs.toLocaleString()} runs</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:0.75rem;">
+            <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+            ${roleBadge(p.role)}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderBowlers(players) {
+  const el = document.getElementById('topBowlers');
+  if (!players.length) {
+    el.innerHTML = `<div class="empty"><p>No data yet.</p></div>`;
+    return;
+  }
+  const maxW = Math.max(...players.map(p=>p.wickets), 1);
+  el.innerHTML = players.map((p,i) => {
+    const pct = Math.min((p.wickets / maxW) * 100, 100);
+    const rankClass = i===0?'rank-1':i===1?'rank-2':i===2?'rank-3':'rank-other';
+    return `
+      <div style="display:flex;align-items:center;gap:1rem;padding:0.75rem 0;border-bottom:1px solid rgba(255,255,255,0.04);">
+        <div class="rank-badge ${rankClass}">${i+1}</div>
+        <div style="flex:1;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+            <span style="font-weight:500;">${p.name}</span>
+            <span style="color:#3b82f6;font-weight:600;">${p.wickets} wickets</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:0.75rem;">
+            <div class="bar-track"><div class="bar-fill blue" style="width:${pct}%"></div></div>
+            ${roleBadge(p.role)}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderTeams(teams) {
+  const el = document.getElementById('teamAnalytics');
+  if (!teams.length) {
+    el.innerHTML = `<div class="empty" style="grid-column:1/-1"><p>No team data yet.</p></div>`;
+    return;
+  }
+  el.innerHTML = teams.map((t, i) => `
+    <div class="team-analytics-card ${i===0?'best':''}">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="font-family:'Bebas Neue',sans-serif;font-size:1.2rem;letter-spacing:1px;color:var(--ipl-gold);">
+          ${i===0?'🏆 ':''} ${t.teamName}
+        </div>
+        <div style="font-size:0.75rem;color:var(--ipl-muted);">${t.playerCount} players</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div class="stat-card" style="padding:0.75rem;">
+          <div class="label">Total Runs</div>
+          <div class="value" style="font-size:1.5rem;">${t.totalRuns.toLocaleString()}</div>
+        </div>
+        <div class="stat-card" style="padding:0.75rem;">
+          <div class="label">Total Wickets</div>
+          <div class="value" style="font-size:1.5rem;color:#3b82f6;">${t.totalWickets}</div>
+        </div>
+        <div class="stat-card" style="padding:0.75rem;">
+          <div class="label">Spent</div>
+          <div class="value" style="font-size:1.5rem;color:var(--danger);">${formatCr(t.totalSpent)}</div>
+        </div>
+        <div class="stat-card" style="padding:0.75rem;">
+          <div class="label">Remaining</div>
+          <div class="value" style="font-size:1.5rem;color:var(--success);">${formatCr(t.budget)}</div>
+        </div>
+      </div>
+      ${t.players.length ? `
+        <div style="font-size:0.78rem;color:var(--ipl-muted);">
+          ${t.players.map(p=>`<span style="margin-right:0.5rem;">${p.name}</span>`).join('·')}
+        </div>` : '<div style="font-size:0.8rem;color:var(--ipl-muted);">No players yet</div>'}
+    </div>
+  `).join('');
+}
+
+loadAll();
+</script>
+</body>
+</html>
